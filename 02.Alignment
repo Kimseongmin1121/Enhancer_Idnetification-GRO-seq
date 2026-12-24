@@ -1,13 +1,7 @@
-trim_galore -j 6 --nextseq 20 --fastqc --output_dir 01.Trimming 00.RawData/SRR5466745_trimmed_.fq.gz
-trim_galore -j 6 --nextseq 20 --fastqc --output_dir 01.Trimming 00.RawData/SRR5466751.fastq.gz
-trim_galore -j 6 --nextseq 20 --fastqc --output_dir 01.Trimming 00.RawData/SRR5466763.fastq.gz
-trim_galore -j 6 --nextseq 20 --fastqc --paired --output_dir 01.Trimming 00.RawData/SRR5466766_1.fastq.gz 00.RawData/SRR5466766_2.fastq.gz
-trim_galore -j 6 --nextseq 20 --fastqc --paired --output_dir 01.Trimming 00.RawData/SRR5466770_1.fastq.gz 00.RawData/SRR5466770_2.fastq.gz
+#bowtie2로 alignment하기. 
 
-
-
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U SRR5466745_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U SRR5466751_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U SRR5466763_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -1 SRR5466766_1_val_1.fq.gz -2 SRR5466766_2_val_2.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -1 SRR5466770_1_val_1.fq.gz -2 SRR5466770_2_val_2.fq.gz
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S SRR5466745.sam -U 01.Trimming/SRR5466745_trimmed_.fq.gz
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S SRR5466751.sam -U 01.Trimming/SRR5466751_trimmed_.fq.gz
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S SRR5466763.sam -U 01.Trimming/SRR5466763_trimmed_.fq.gz
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S SRR5466766.sam -1 01.Trimming/SRR5466766_1_val_1.fq.gz -2 01.Trimming/SRR5466766_2_val_2.fq.gz
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S SRR5466770.sam -1 01.Trimming/SRR5466770_1_val_1.fq.gz -2 01.Trimming/SRR5466770_2_val_2.fq.gz
