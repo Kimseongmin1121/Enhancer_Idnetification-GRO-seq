@@ -1,0 +1,7 @@
+
+
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U
+bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S -U
