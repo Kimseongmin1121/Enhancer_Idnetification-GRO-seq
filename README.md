@@ -10,8 +10,12 @@ strain: 129SV
 genotype: wild-type
 
 SRR5466745 : SINGLE : NextSeq 500 : H3K4me1 
+
 SRR5466751 : SINGLE : NextSeq 500 : H3K27ac
+
 SRR5466766 : PAIRED : NextSeq 500 : ATAC
+
 SRR5466770 : PAIRED : NextSeq 500 : Gro-seq
+
 SRR5466763 : SINGLE : NextSeq 500 : ChIP input
 
