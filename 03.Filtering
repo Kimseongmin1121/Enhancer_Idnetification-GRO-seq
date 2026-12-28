@@ -1,15 +1,101 @@
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S 02.Alignmnet/SRR5466745.sam -U 01.Trimming/SRR5466745_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S 02.Alignmnet/SRR5466751.sam -U 01.Trimming/SRR5466751_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S 02.Alignmnet/SRR5466763.sam -U 01.Trimming/SRR5466763_trimmed_.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S 02.Alignmnet/SRR5466766.sam -1 01.Trimming/SRR5466766_1_val_1.fq.gz -2 01.Trimming/SRR5466766_2_val_2.fq.gz
-bowtie2 -x reference/bowtie2_index/GRCm38 --very-sensitive -p 12 -S 02.Alignmnet/SRR5466770.sam -1 01.Trimming/SRR5466770_1_val_1.fq.gz -2 01.Trimming/SRR5466770_2_val_2.fq.gz
+#!/usr/bin/env bash
+set -euo pipefail
 
--------------------------
+THREADS="${THREADS:-12}"
+MAPQ="${MAPQ:-30}"
+DEDUP_GRO="${DEDUP_GRO:-0}"
 
-samtools view -@ 12 -b -q 30 -f 2 02.Alignment/SRR5466745.sam > 03.Filtering/SRR5466745.sam.bam
-sambamba sort -t 12 -o 03.Filtering/SRR5466745.sorted.bam 03.Filtering/SRR5466745.mate.bam
-sambamba markdup -t 12 -r 03.Filtering/SRR5466745.sorted.bam 03.Filtering/SRR5466745.filtered.bam
-sambamba index -t 12 03.Filtering/SRR5466745.filtered.bam
-samtools idxstats 03.Filtering/SRR5466745.filtered.bam | awk '$1 != "chrM" && $1 != "*" && $1 != "MT" {print $1}' > 03.Filtering/keep_chrom.txt
-samtools view -@ 12 -b 03.Filtering/SRR5466745.filtered.bam $(cat 03.Filtering/keep_chrom.txt) > 03.Filtering/SRR5466745.final.bam
-sambamba index -t 12 03.Filtering/SRR5466745.final.bam
+IN="02.Alignment"
+OUT="03.Filtering"
+
+mkdir -p "$OUT"
+TMP=$(mktemp -d "${OUT}/.tmp.XXXXXX")
+trap 'rm -rf -- "$TMP"' EXIT
+
+# 미토콘드리아 contig 이름: chrM, MT, M, chrMT
+# -F 0xB04: unmapped, secondary, QC-fail, supplementary 제외
+# -F 0xB0C: 위 항목 + mate unmapped 제외
+
+single_end() {
+    local id="$1"
+    local final="${OUT}/${id}.final.bam"
+
+    echo "[$id] Single-end: MAPQ / mtDNA 필터 → 좌표 정렬 → 중복 제거"
+
+    samtools view -h -q "$MAPQ" -F 0xB04 "${IN}/${id}.sam" |
+        awk 'BEGIN {FS="\t"} /^@/ || $3 !~ /^(chrM|MT|M|chrMT)$/' |
+        samtools sort -@ "$THREADS" -T "${TMP}/${id}.coord" \
+            -o "${TMP}/${id}.sorted.bam" -
+
+    samtools markdup -@ "$THREADS" -r -s \
+        "${TMP}/${id}.sorted.bam" "$final" \
+        2> "${OUT}/${id}.markdup.log"
+
+    samtools quickcheck -v "$final"
+    samtools index -@ "$THREADS" "$final"
+}
+
+paired_end() {
+    local id="$1"
+    local dedup="$2"
+    local final="${OUT}/${id}.final.bam"
+    local sorted="${TMP}/${id}.sorted.bam"
+    local coord_out="$final"
+
+    if [[ "$dedup" == 1 ]]; then
+        coord_out="$sorted"
+    fi
+
+    echo "[$id] Paired-end: 두 mate 모두 MAPQ / mtDNA 필터 통과 필요"
+
+    # read별 필터를 먼저 적용하고, 이름순 정렬 후 두 mate가 남은 pair만 유지
+    samtools view -u -q "$MAPQ" -f 0x3 -F 0xB0C "${IN}/${id}.sam" |
+        samtools sort -n -@ "$THREADS" -T "${TMP}/${id}.name" - |
+        samtools view -h - |
+        awk '
+            BEGIN {FS="\t"}
+            function flush() {
+                if (n == 2 && !mito && first != second) {
+                    print r1
+                    print r2
+                }
+            }
+            /^@/ {print; next}
+            $1 != name {
+                flush()
+                name = $1
+                n = mito = first = second = 0
+            }
+            {
+                ++n
+                if (n == 1) {
+                    r1 = $0
+                    first = int($2 / 64) % 2
+                }
+                if (n == 2) {
+                    r2 = $0
+                    second = int($2 / 64) % 2
+                }
+                if ($3 ~ /^(chrM|MT|M|chrMT)$/) mito = 1
+            }
+            END {flush()}
+        ' |
+        samtools view -u - |
+        samtools fixmate -@ "$THREADS" -m - - |
+        samtools sort -@ "$THREADS" -T "${TMP}/${id}.coord" \
+            -o "$coord_out" -
+
+    if [[ "$dedup" == 1 ]]; then
+        samtools markdup -@ "$THREADS" -r -s "$sorted" "$final" \
+            2> "${OUT}/${id}.markdup.log"
+    fi
+
+    samtools quickcheck -v "$final"
+    samtools index -@ "$THREADS" "$final"
+}
+
+single_end SRR5466745  # H3K4me1
+single_end SRR5466751  # H3K27ac
+single_end SRR5466763  # ChIP input
+paired_end SRR5466766 1             # ATAC-seq
+paired_end SRR5466770 "$DEDUP_GRO"  # GRO-seq
