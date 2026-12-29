@@ -1,0 +1,67 @@
+set -euo pipefail
+
+SRA=SRR5466771
+THREADS=12
+
+mkdir -p 00.RawData 01.Trimming 02.Alignment 03.Filtering 05.bigwig
+
+RAW="00.RawData/${SRA}.fastq.gz"
+
+if [[ ! -s "$RAW" && -s "00.RawData/${SRA}.fastq" ]]; then
+    RAW="00.RawData/${SRA}.fastq"
+elif [[ ! -s "$RAW" ]]; then
+    curl -fL --retry 3 \
+        "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR546/001/SRR5466771/SRR5466771.fastq.gz" \
+        -o "${RAW}.part"
+    mv "${RAW}.part" "$RAW"
+fi
+
+trim_galore \
+    --fastqc \
+    --gzip \
+    -j "$THREADS" \
+    --output_dir 01.Trimming \
+    "$RAW"
+
+TRIMMED="01.Trimming/${SRA}_trimmed.fq.gz"
+test -s "$TRIMMED"
+
+----
+
+PREFIX="02.Alignment/${SRA}."
+
+STAR \
+    --runThreadN "$THREADS" \
+    --genomeDir "$STAR_INDEX" \
+    --readFilesIn "$TRIMMED" \
+    --readFilesCommand zcat \
+    --outFileNamePrefix "$PREFIX" \
+    --outSAMtype BAM SortedByCoordinate \
+    --outFilterMultimapNmax 1
+
+BAM="03.Filtering/${SRA}.final.bam"
+
+# 2820 = unmapped(4) + secondary(256) + QC-fail(512) + supplementary(2048)
+samtools view -@ "$THREADS" -b -F 2820 \
+    -o "$BAM" \
+    "${PREFIX}Aligned.sortedByCoord.out.bam"
+
+samtools index -@ "$THREADS" "$BAM"
+samtools flagstat -@ "$THREADS" "$BAM" \
+    > "03.Filtering/${SRA}.flagstat.txt"
+
+grep -E 'Number of input reads|Uniquely mapped reads %|% of reads mapped to multiple loci' \
+    "${PREFIX}Log.final.out"
+
+-----
+bamCoverage \
+    --bam "$BAM" \
+    --outFileName "05.bigwig/${SRA}.CPM.bw" \
+    --outFileFormat bigwig \
+    --binSize 1 \
+    --normalizeUsing CPM \
+    --numberOfProcessors "$THREADS"
+
+test -s "05.bigwig/${SRA}.CPM.bw"
+
+---
